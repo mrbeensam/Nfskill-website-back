@@ -6,23 +6,25 @@ const crypto = require("crypto");
 const mongoose = require("mongoose");
 
 const Student = require("../models/Student");
-const { protectAdmin } = require("../middleware/authMiddleware");
+const {
+  protectAdmin,
+  protectStudent,
+} = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
-// Generate unique username
+// Generate unique student username
 const generateUsername = async (name) => {
-  const cleanName = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "")
-    .slice(0, 12) || "student";
+  const baseName =
+    name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12) || "student";
 
   let username;
   let exists = true;
 
   while (exists) {
-    const randomNumber = crypto.randomInt(1000, 10000);
-    username = `nfs_${cleanName}${randomNumber}`;
+    const randomNumber = Math.floor(1000 + Math.random() * 9000);
+    username = `nfs_${baseName}_${randomNumber}`;
+
     exists = await Student.findOne({ username });
   }
 
@@ -34,8 +36,9 @@ const generatePassword = () => {
   return crypto.randomBytes(12).toString("base64url");
 };
 
-// ADMIN: Create Student Account
-// POST /api/student-auth/admin/create
+// ========================================
+// ADMIN: CREATE STUDENT
+// ========================================
 router.post("/admin/create", protectAdmin, async (req, res) => {
   try {
     const { name, email, course, batch } = req.body;
@@ -46,25 +49,37 @@ router.post("/admin/create", protectAdmin, async (req, res) => {
       });
     }
 
-    const username = await generateUsername(name);
+    if (!course || !course.trim()) {
+      return res.status(400).json({
+        message: "Please select a course.",
+      });
+    }
+
+    if (!batch || !batch.trim()) {
+      return res.status(400).json({
+        message: "Batch is required.",
+      });
+    }
+
+    const username = await generateUsername(name.trim());
     const temporaryPassword = generatePassword();
-    const hashedPassword = await bcrypt.hash(temporaryPassword, 10);
+
+    const hashedPassword = await bcrypt.hash(temporaryPassword, 12);
 
     const student = await Student.create({
       name: name.trim(),
-      email: email?.trim().toLowerCase() || null,
+      email: email?.trim() || null,
       username,
       password: hashedPassword,
-      course: course || "Not Assigned",
-      batch: batch || "TBA",
+      course: course.trim(),
+      batch: batch.trim(),
       status: "Active",
       mustChangePassword: true,
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       message: "Student account created successfully.",
       credentials: {
-        studentId: student._id,
         name: student.name,
         username: student.username,
         temporaryPassword,
@@ -72,50 +87,51 @@ router.post("/admin/create", protectAdmin, async (req, res) => {
       student: {
         id: student._id,
         name: student.name,
-        email: student.email,
         username: student.username,
+        email: student.email,
         course: student.course,
         batch: student.batch,
         status: student.status,
       },
     });
   } catch (error) {
-    console.error("Student creation error:", error);
+    console.error("Create Student Error:", error);
 
-    res.status(500).json({
-      message: "Failed to create student account.",
+    return res.status(500).json({
+      message: "Unable to create student account.",
     });
   }
 });
 
-// ADMIN: Get All Students
-// GET /api/student-auth/admin/students
+// ========================================
+// ADMIN: GET ALL STUDENTS
+// ========================================
 router.get("/admin/students", protectAdmin, async (req, res) => {
   try {
     const students = await Student.find()
       .select("-password")
       .sort({ createdAt: -1 });
 
-    res.json({
-      message: "Students fetched successfully.",
-      total: students.length,
+    return res.status(200).json({
+      success: true,
       students,
     });
   } catch (error) {
-    console.error("Get students error:", error);
+    console.error("Fetch Students Error:", error);
 
-    res.status(500).json({
-      message: "Failed to fetch students.",
+    return res.status(500).json({
+      message: "Unable to fetch students.",
     });
   }
 });
 
-// ADMIN: Update Student Details
-// PUT /api/student-auth/admin/students/:id
+// ========================================
+// ADMIN: UPDATE STUDENT
+// ========================================
 router.put("/admin/students/:id", protectAdmin, async (req, res) => {
   try {
-    const { id } = req.params;
     const { name, email, course, batch } = req.body;
+    const { id } = req.params;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
@@ -123,7 +139,25 @@ router.put("/admin/students/:id", protectAdmin, async (req, res) => {
       });
     }
 
-    const student = await Student.findById(id);
+    if (!name?.trim() || !course?.trim() || !batch?.trim()) {
+      return res.status(400).json({
+        message: "Name, course and batch are required.",
+      });
+    }
+
+    const student = await Student.findByIdAndUpdate(
+      id,
+      {
+        name: name.trim(),
+        email: email?.trim() || null,
+        course: course.trim(),
+        batch: batch.trim(),
+      },
+      {
+        new: true,
+        runValidators: true,
+      }
+    ).select("-password");
 
     if (!student) {
       return res.status(404).json({
@@ -131,59 +165,29 @@ router.put("/admin/students/:id", protectAdmin, async (req, res) => {
       });
     }
 
-    if (name !== undefined) {
-      if (!name.trim()) {
-        return res.status(400).json({
-          message: "Student name cannot be empty.",
-        });
-      }
-      student.name = name.trim();
-    }
-
-    if (email !== undefined) {
-      student.email = email?.trim().toLowerCase() || null;
-    }
-
-    if (course !== undefined) {
-      student.course = course.trim() || "Not Assigned";
-    }
-
-    if (batch !== undefined) {
-      student.batch = batch.trim() || "TBA";
-    }
-
-    await student.save();
-
-    res.json({
+    return res.status(200).json({
       message: "Student updated successfully.",
-      student: {
-        id: student._id,
-        name: student.name,
-        email: student.email,
-        username: student.username,
-        course: student.course,
-        batch: student.batch,
-        status: student.status,
-      },
+      student,
     });
   } catch (error) {
-    console.error("Update student error:", error);
+    console.error("Update Student Error:", error);
 
-    res.status(500).json({
-      message: "Failed to update student.",
+    return res.status(500).json({
+      message: "Unable to update student.",
     });
   }
 });
 
-// ADMIN: Activate / Deactivate Student
-// PATCH /api/student-auth/admin/students/:id/status
+// ========================================
+// ADMIN: ACTIVATE / DEACTIVATE STUDENT
+// ========================================
 router.patch(
   "/admin/students/:id/status",
   protectAdmin,
   async (req, res) => {
     try {
-      const { id } = req.params;
       const { status } = req.body;
+      const { id } = req.params;
 
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(400).json({
@@ -193,7 +197,7 @@ router.patch(
 
       if (!["Active", "Inactive"].includes(status)) {
         return res.status(400).json({
-          message: "Status must be Active or Inactive.",
+          message: "Invalid student status.",
         });
       }
 
@@ -209,22 +213,23 @@ router.patch(
         });
       }
 
-      res.json({
+      return res.status(200).json({
         message: `Student ${status.toLowerCase()} successfully.`,
         student,
       });
     } catch (error) {
-      console.error("Student status error:", error);
+      console.error("Student Status Error:", error);
 
-      res.status(500).json({
-        message: "Failed to update student status.",
+      return res.status(500).json({
+        message: "Unable to update student status.",
       });
     }
   }
 );
 
-// ADMIN: Delete Student
-// DELETE /api/student-auth/admin/students/:id
+// ========================================
+// ADMIN: DELETE STUDENT
+// ========================================
 router.delete("/admin/students/:id", protectAdmin, async (req, res) => {
   try {
     const { id } = req.params;
@@ -243,21 +248,21 @@ router.delete("/admin/students/:id", protectAdmin, async (req, res) => {
       });
     }
 
-    res.json({
+    return res.status(200).json({
       message: "Student deleted successfully.",
-      studentId: student._id,
     });
   } catch (error) {
-    console.error("Delete student error:", error);
+    console.error("Delete Student Error:", error);
 
-    res.status(500).json({
-      message: "Failed to delete student.",
+    return res.status(500).json({
+      message: "Unable to delete student.",
     });
   }
 });
 
-// STUDENT: Login
-// POST /api/student-auth/login
+// ========================================
+// STUDENT: LOGIN
+// ========================================
 router.post("/login", async (req, res) => {
   try {
     const { username, password } = req.body;
@@ -280,7 +285,7 @@ router.post("/login", async (req, res) => {
 
     if (student.status !== "Active") {
       return res.status(403).json({
-        message: "Your account is inactive. Please contact the institute.",
+        message: "Your student account is inactive.",
       });
     }
 
@@ -302,7 +307,7 @@ router.post("/login", async (req, res) => {
       { expiresIn: "7d" }
     );
 
-    res.json({
+    return res.status(200).json({
       message: "Login successful.",
       token,
       student: {
@@ -317,10 +322,37 @@ router.post("/login", async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Student login error:", error);
+    console.error("Student Login Error:", error);
 
-    res.status(500).json({
-      message: "Server error during login.",
+    return res.status(500).json({
+      message: "Unable to login. Please try again.",
+    });
+  }
+});
+
+// ========================================
+// STUDENT: GET OWN PROFILE AND ASSIGNED COURSE
+// ========================================
+router.get("/me", protectStudent, async (req, res) => {
+  try {
+    return res.status(200).json({
+      success: true,
+      student: {
+        id: req.student._id,
+        name: req.student.name,
+        username: req.student.username,
+        email: req.student.email,
+        course: req.student.course,
+        batch: req.student.batch,
+        status: req.student.status,
+        mustChangePassword: req.student.mustChangePassword,
+      },
+    });
+  } catch (error) {
+    console.error("Student Profile Error:", error);
+
+    return res.status(500).json({
+      message: "Unable to fetch student profile.",
     });
   }
 });
