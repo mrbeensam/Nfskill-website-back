@@ -1,4 +1,5 @@
-﻿const express = require("express");
+﻿
+const express = require("express");
 const Batch = require("../models/Batch");
 const { protectAdmin } = require("../middleware/authMiddleware");
 
@@ -16,11 +17,13 @@ router.get("/", async (req, res) => {
 router.post("/", protectAdmin, async (req, res) => {
   try {
     const { name, course, instructor, timing, seats, status } = req.body;
+
     if (!name || !course) {
       return res
         .status(400)
         .json({ message: "Please enter a batch name and select a course." });
     }
+
     const created = await Batch.create({
       name,
       course,
@@ -29,6 +32,7 @@ router.post("/", protectAdmin, async (req, res) => {
       seats: seats || "0 / 30",
       status: status || "Scheduled",
     });
+
     res.status(201).json(created);
   } catch {
     res.status(500).json({ message: "Failed to create batch." });
@@ -38,12 +42,15 @@ router.post("/", protectAdmin, async (req, res) => {
 router.patch("/:id/status", protectAdmin, async (req, res) => {
   try {
     const { status } = req.body;
+
     const updated = await Batch.findByIdAndUpdate(
       req.params.id,
       { status },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
+
     if (!updated) return res.status(404).json({ message: "Batch not found." });
+
     res.json(updated);
   } catch {
     res.status(500).json({ message: "Failed to update batch status." });
@@ -53,7 +60,9 @@ router.patch("/:id/status", protectAdmin, async (req, res) => {
 router.delete("/:id", protectAdmin, async (req, res) => {
   try {
     const deleted = await Batch.findByIdAndDelete(req.params.id);
+
     if (!deleted) return res.status(404).json({ message: "Batch not found." });
+
     res.json({ message: "Batch removed." });
   } catch {
     res.status(500).json({ message: "Failed to delete batch." });

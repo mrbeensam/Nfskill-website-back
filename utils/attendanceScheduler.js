@@ -95,7 +95,7 @@ const syncMissedAttendance = async () => {
             },
             {
               upsert: true,
-              new: true,
+              returnDocument: "after",
               setDefaultsOnInsert: true,
             }
           );
@@ -104,7 +104,6 @@ const syncMissedAttendance = async () => {
         date = addOneDay(date);
       }
     }
-
   } catch (error) {
     console.error(
       "Attendance scheduler error:",

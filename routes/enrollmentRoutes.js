@@ -1,4 +1,5 @@
-﻿const express = require("express");
+﻿
+const express = require("express");
 const Enrollment = require("../models/Enrollment");
 const { protectAdmin } = require("../middleware/authMiddleware");
 
@@ -16,16 +17,23 @@ router.get("/", protectAdmin, async (req, res) => {
 router.patch("/:id", protectAdmin, async (req, res) => {
   try {
     const updates = {};
+
     if (req.body.status) updates.status = req.body.status;
     if (req.body.feeStatus) updates.feeStatus = req.body.feeStatus;
 
-    const updated = await Enrollment.findByIdAndUpdate(req.params.id, updates, {
-      new: true,
-      runValidators: true,
-    });
+    const updated = await Enrollment.findByIdAndUpdate(
+      req.params.id,
+      updates,
+      {
+        returnDocument: "after",
+        runValidators: true,
+      }
+    );
+
     if (!updated) {
       return res.status(404).json({ message: "Enrollment not found." });
     }
+
     res.json(updated);
   } catch {
     res.status(500).json({ message: "Failed to update enrollment." });

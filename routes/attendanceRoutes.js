@@ -94,7 +94,7 @@ router.post("/check-in", protectStudent, async (req, res) => {
         },
       },
       {
-        new: true,
+        returnDocument: "after",
         upsert: true,
         runValidators: true,
       }

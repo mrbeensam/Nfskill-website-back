@@ -159,7 +159,7 @@ router.put("/admin/students/:id", protectAdmin, async (req, res) => {
         batch: batch.trim(),
       },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       }
     ).select("-password");
@@ -209,7 +209,7 @@ router.patch(
       const student = await Student.findByIdAndUpdate(
         id,
         { status },
-        { new: true, runValidators: true }
+        { returnDocument: "after", runValidators: true }
       ).select("-password");
 
       if (!student) {
