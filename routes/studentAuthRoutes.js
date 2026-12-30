@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const mongoose = require("mongoose");
 
 const Student = require("../models/Student");
+
 const {
   protectAdmin,
   protectStudent,
@@ -13,7 +14,9 @@ const {
 
 const router = express.Router();
 
-// Generate unique student username
+// ========================================
+// GENERATE UNIQUE STUDENT USERNAME
+// ========================================
 const generateUsername = async (name) => {
   const baseName =
     name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12) || "student";
@@ -31,7 +34,9 @@ const generateUsername = async (name) => {
   return username;
 };
 
-// Generate temporary password
+// ========================================
+// GENERATE TEMPORARY PASSWORD
+// ========================================
 const generatePassword = () => {
   return crypto.randomBytes(12).toString("base64url");
 };
@@ -331,7 +336,86 @@ router.post("/login", async (req, res) => {
 });
 
 // ========================================
-// STUDENT: GET OWN PROFILE AND ASSIGNED COURSE
+// STUDENT: CHANGE PASSWORD
+// ========================================
+router.put("/change-password", protectStudent, async (req, res) => {
+  try {
+    const { currentPassword, newPassword, confirmPassword } = req.body;
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      return res.status(400).json({
+        message: "Please fill in all password fields.",
+      });
+    }
+
+    if (newPassword.length < 8) {
+      return res.status(400).json({
+        message: "New password must be at least 8 characters long.",
+      });
+    }
+
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        message: "New password and confirm password do not match.",
+      });
+    }
+
+    const student = await Student.findById(req.student._id);
+
+    if (!student) {
+      return res.status(404).json({
+        message: "Student account not found.",
+      });
+    }
+
+    if (student.status !== "Active") {
+      return res.status(403).json({
+        message: "Your student account is inactive.",
+      });
+    }
+
+    const isMatch = await bcrypt.compare(
+      currentPassword,
+      student.password
+    );
+
+    if (!isMatch) {
+      return res.status(401).json({
+        message: "Current password is incorrect.",
+      });
+    }
+
+    const isSamePassword = await bcrypt.compare(
+      newPassword,
+      student.password
+    );
+
+    if (isSamePassword) {
+      return res.status(400).json({
+        message: "New password must be different from your current password.",
+      });
+    }
+
+    student.password = await bcrypt.hash(newPassword, 12);
+    student.mustChangePassword = false;
+
+    await student.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Password changed successfully.",
+    });
+  } catch (error) {
+    console.error("Change Student Password Error:", error);
+
+    return res.status(500).json({
+      message: "Unable to change password. Please try again.",
+    });
+  }
+});
+
+// ========================================
+// STUDENT: GET OWN PROFILE
 // ========================================
 router.get("/me", protectStudent, async (req, res) => {
   try {

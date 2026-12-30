@@ -1,0 +1,169 @@
+
+const express = require("express");
+
+const Attendance = require("../models/Attendance");
+
+const {
+  protectStudent,
+} = require("../middleware/authMiddleware");
+
+const {
+  getIndiaDate,
+  getIndiaTime,
+  isSunday,
+  syncMissedAttendance,
+} = require("../utils/attendanceScheduler");
+
+const router = express.Router();
+
+// GET: Logged-in student's attendance history
+router.get("/my", protectStudent, async (req, res) => {
+  try {
+    await syncMissedAttendance();
+
+    const records = await Attendance.find({
+      student: req.student._id,
+    }).sort({ date: -1 });
+
+    res.status(200).json({
+      course: req.student.course,
+      records,
+    });
+
+  } catch (error) {
+    console.error("Fetch attendance:", error);
+
+    res.status(500).json({
+      message: "Unable to fetch attendance.",
+    });
+  }
+});
+
+// POST: Student Check In
+router.post("/check-in", protectStudent, async (req, res) => {
+  try {
+    const today = getIndiaDate();
+    const currentTime = getIndiaTime();
+
+    if (isSunday(today)) {
+      return res.status(400).json({
+        message: "Sunday is a holiday. Attendance is unavailable.",
+      });
+    }
+
+    if (currentTime >= "23:59") {
+      return res.status(400).json({
+        message: "Check-in time is over for today.",
+      });
+    }
+
+    if (
+      !req.student.course ||
+      req.student.course === "Not Assigned"
+    ) {
+      return res.status(400).json({
+        message: "No course is assigned to your account.",
+      });
+    }
+
+    const existing = await Attendance.findOne({
+      student: req.student._id,
+      date: today,
+    });
+
+    if (existing && existing.checkIn) {
+      return res.status(409).json({
+        message: "You have already checked in today.",
+      });
+    }
+
+    const attendance = await Attendance.findOneAndUpdate(
+      {
+        student: req.student._id,
+        date: today,
+      },
+      {
+        $set: {
+          course: req.student.course,
+          checkIn: new Date(),
+          status: "Present",
+        },
+        $setOnInsert: {
+          student: req.student._id,
+          date: today,
+        },
+      },
+      {
+        new: true,
+        upsert: true,
+        runValidators: true,
+      }
+    );
+
+    res.status(200).json({
+      message: "Check-in successful. You are marked Present.",
+      attendance,
+    });
+
+  } catch (error) {
+    console.error("Check-in error:", error);
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        message: "Attendance already exists for today.",
+      });
+    }
+
+    res.status(500).json({
+      message: "Unable to mark attendance.",
+    });
+  }
+});
+
+// POST: Student Check Out
+router.post("/check-out", protectStudent, async (req, res) => {
+  try {
+    const today = getIndiaDate();
+
+    if (isSunday(today)) {
+      return res.status(400).json({
+        message: "Sunday is a holiday.",
+      });
+    }
+
+    const attendance = await Attendance.findOne({
+      student: req.student._id,
+      date: today,
+    });
+
+    if (!attendance || !attendance.checkIn) {
+      return res.status(400).json({
+        message: "Please check in before checking out.",
+      });
+    }
+
+    if (attendance.checkOut) {
+      return res.status(409).json({
+        message: "You have already checked out today.",
+      });
+    }
+
+    attendance.checkOut = new Date();
+
+    await attendance.save();
+
+    res.status(200).json({
+      message: "Check-out successful.",
+      attendance,
+    });
+
+  } catch (error) {
+    console.error("Check-out error:", error);
+
+    res.status(500).json({
+      message: "Unable to check out.",
+    });
+  }
+});
+
+module.exports = router;
