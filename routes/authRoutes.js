@@ -8,39 +8,36 @@ const router = express.Router();
 // POST /api/auth/login
 router.post("/login", async (req, res) => {
   try {
-    const { email, password, adminCode } = req.body;
+    const { email, password } = req.body;
 
-    if (!email || !password || !adminCode) {
+    // Validate email and password
+    if (!email || !password) {
       return res.status(400).json({
-        message: "Email, password and admin code are required.",
+        message: "Email and password are required.",
       });
     }
 
+    // Find admin by email
     const admin = await Admin.findOne({
       email: email.toLowerCase().trim(),
     });
 
     if (!admin) {
       return res.status(401).json({
-        message: "Invalid credentials.",
+        message: "Invalid email or password.",
       });
     }
 
-    if (!admin.adminCode) {
-      return res.status(401).json({
-        message: "Admin security setup is incomplete. Contact administrator.",
-      });
-    }
-
+    // Verify password
     const isPasswordMatch = await admin.matchPassword(password);
-    const isCodeMatch = await admin.matchAdminCode(adminCode.trim());
 
-    if (!isPasswordMatch || !isCodeMatch) {
+    if (!isPasswordMatch) {
       return res.status(401).json({
-        message: "Invalid credentials.",
+        message: "Invalid email or password.",
       });
     }
 
+    // Generate JWT token
     const token = jwt.sign(
       { id: admin._id, role: admin.role },
       process.env.JWT_SECRET,
@@ -56,6 +53,7 @@ router.post("/login", async (req, res) => {
         role: admin.role,
       },
     });
+
   } catch (error) {
     console.error("Admin Login Error:", error);
 

@@ -1,9 +1,10 @@
-
 const express = require("express");
 
 const Attendance = require("../models/Attendance");
+const Student = require("../models/Student");
 
 const {
+  protectAdmin,
   protectStudent,
 } = require("../middleware/authMiddleware");
 
@@ -16,7 +17,78 @@ const {
 
 const router = express.Router();
 
-// GET: Logged-in student's attendance history
+// ========================================
+// ADMIN: DASHBOARD ATTENDANCE OVERVIEW
+// ========================================
+router.get("/admin/overview", protectAdmin, async (req, res) => {
+  try {
+    await syncMissedAttendance();
+
+    const today = getIndiaDate();
+    const currentTime = getIndiaTime();
+    const holiday = isSunday(today);
+    const dayCompleted = currentTime >= "23:59";
+
+    const students = await Student.find({
+      status: "Active",
+      course: {
+        $nin: ["", "Not Assigned"],
+      },
+    }).select("_id");
+
+    const studentIds = students.map((student) => student._id);
+
+    const records = holiday
+      ? []
+      : await Attendance.find({
+          date: today,
+          student: { $in: studentIds },
+        }).populate("student", "name username course batch");
+
+    const present = records.filter(
+      (record) => record.status === "Present"
+    ).length;
+
+    const absent = dayCompleted
+      ? records.filter((record) => record.status === "Absent").length
+      : 0;
+
+    const pending = holiday
+      ? 0
+      : Math.max(students.length - present - absent, 0);
+
+    const recentCheckIns = await Attendance.find({
+      checkIn: { $ne: null },
+      student: { $in: studentIds },
+    })
+      .populate("student", "name username course batch")
+      .sort({ checkIn: -1 })
+      .limit(5);
+
+    return res.status(200).json({
+      success: true,
+      attendance: {
+        date: today,
+        isHoliday: holiday,
+        totalStudents: holiday ? 0 : students.length,
+        present: holiday ? 0 : present,
+        absent: holiday ? 0 : absent,
+        pending,
+      },
+      recentCheckIns,
+    });
+  } catch (error) {
+    console.error("Admin Attendance Overview Error:", error);
+
+    return res.status(500).json({
+      message: "Unable to load attendance overview.",
+    });
+  }
+});
+
+// ========================================
+// STUDENT: GET OWN ATTENDANCE HISTORY
+// ========================================
 router.get("/my", protectStudent, async (req, res) => {
   try {
     await syncMissedAttendance();
@@ -29,7 +101,6 @@ router.get("/my", protectStudent, async (req, res) => {
       course: req.student.course,
       records,
     });
-
   } catch (error) {
     console.error("Fetch attendance:", error);
 
@@ -39,7 +110,9 @@ router.get("/my", protectStudent, async (req, res) => {
   }
 });
 
-// POST: Student Check In
+// ========================================
+// STUDENT: CHECK IN
+// ========================================
 router.post("/check-in", protectStudent, async (req, res) => {
   try {
     const today = getIndiaDate();
@@ -104,7 +177,6 @@ router.post("/check-in", protectStudent, async (req, res) => {
       message: "Check-in successful. You are marked Present.",
       attendance,
     });
-
   } catch (error) {
     console.error("Check-in error:", error);
 
@@ -120,7 +192,9 @@ router.post("/check-in", protectStudent, async (req, res) => {
   }
 });
 
-// POST: Student Check Out
+// ========================================
+// STUDENT: CHECK OUT
+// ========================================
 router.post("/check-out", protectStudent, async (req, res) => {
   try {
     const today = getIndiaDate();
@@ -156,7 +230,6 @@ router.post("/check-out", protectStudent, async (req, res) => {
       message: "Check-out successful.",
       attendance,
     });
-
   } catch (error) {
     console.error("Check-out error:", error);
 
