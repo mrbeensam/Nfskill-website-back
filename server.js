@@ -11,6 +11,7 @@ const batchRoutes = require("./routes/batchRoutes");
 const enrollmentRoutes = require("./routes/enrollmentRoutes");
 const studentAuthRoutes = require("./routes/studentAuthRoutes");
 const attendanceRoutes = require("./routes/attendanceRoutes");
+const assignmentRoutes = require("./routes/assignmentRoutes");
 
 const {
   syncMissedAttendance,
@@ -33,6 +34,7 @@ app.use("/api/batches", batchRoutes);
 app.use("/api/enrollments", enrollmentRoutes);
 app.use("/api/student-auth", studentAuthRoutes);
 app.use("/api/attendance", attendanceRoutes);
+app.use("/api/assignments", assignmentRoutes);
 
 const PORT = process.env.PORT || 5000;
 
